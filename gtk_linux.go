@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log/slog"
+
 	"github.com/ebitengine/purego"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -12,6 +14,7 @@ func gtkTheme(window uintptr) *ui.Theme {
 	}
 	gtk, err := purego.Dlopen("libgtk-4.so.1", purego.RTLD_LAZY)
 	if err != nil {
+		slog.Warn("could not load GTK colors", "err", err)
 		return nil
 	}
 	defer purego.Dlclose(gtk)

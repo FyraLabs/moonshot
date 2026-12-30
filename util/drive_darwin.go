@@ -15,10 +15,10 @@ func GetDrivePath(name string) string {
 }
 
 func Eject(drivePath string) error {
-	err := exec.Command("diskutil", "eject", drivePath).Run()
+	err := run(exec.Command("diskutil", "eject", drivePath))
 	var exitErr *exec.ExitError
 	if err != nil && errors.As(err, &exitErr) {
-		err := exec.Command("diskutil", "eject", "force", drivePath).Run()
+		err := run(exec.Command("diskutil", "eject", "force", drivePath))
 		if err != nil {
 			return err
 		}
@@ -31,13 +31,13 @@ func Eject(drivePath string) error {
 
 func OpenDriveForFlash(drivePath string) (*os.File, error) {
 	cmd := exec.Command("diskutil", "unmountDisk", drivePath)
-	if err := cmd.Run(); err != nil {
+	if err := run(cmd); err != nil {
 		return nil, err
 	}
 
 	drive, err := directio.OpenFile(drivePath, os.O_WRONLY, 0666)
 	if err != nil {
-		return nil, err
+		return nil, LogError("open drive", err)
 	}
 
 	return drive, err

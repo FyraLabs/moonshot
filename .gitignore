@@ -2,4 +2,5 @@
 /dist/
 /moonshot
 /moonshot.exe
+/moonshot.log
 .DS_Store

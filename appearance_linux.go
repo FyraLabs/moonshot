@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/godbus/dbus/v5"
+	"moonshot/util"
 )
 
 var (
@@ -65,6 +67,7 @@ func applyAppearance() {
 func followDesktop(ctx context.Context, apply func(desktopSettings)) {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
+		slog.Warn("could not follow desktop settings", "err", err)
 		return
 	}
 	defer conn.Close()
@@ -73,12 +76,17 @@ func followDesktop(ctx context.Context, apply func(desktopSettings)) {
 	conn.Signal(changes)
 	err = conn.AddMatchSignalContext(ctx, dbus.WithMatchSender(obj.Destination()), dbus.WithMatchObjectPath(obj.Path()),
 		dbus.WithMatchInterface(portal), dbus.WithMatchMember("SettingChanged"))
+	if err != nil {
+		slog.Warn("could not follow desktop settings", "err", err)
+	}
 	names := []string{kde + "General", kde + "Colors:Window", kde + "Colors:Header", kde + "Colors:View", kde + "Colors:Selection", gnome, appearance}
 	read := func() {
 		req, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		var settings desktopSettings
-		if obj.CallWithContext(req, portal+".ReadAll", 0, names).Store(&settings) == nil {
+		if err := obj.CallWithContext(req, portal+".ReadAll", 0, names).Store(&settings); err != nil {
+			slog.Warn("could not read desktop settings", "err", err)
+		} else {
 			apply(settings)
 		}
 	}
@@ -96,7 +104,8 @@ func followDesktop(ctx context.Context, apply func(desktopSettings)) {
 			}
 			var group, key string
 			var value dbus.Variant
-			if dbus.Store(change.Body, &group, &key, &value) != nil {
+			if err := dbus.Store(change.Body, &group, &key, &value); err != nil {
+				slog.Warn("could not read desktop setting change", "err", err)
 				continue
 			}
 			if strings.HasPrefix(group, kde) || group == gnome && key == "font-name" ||
@@ -111,8 +120,8 @@ func (d desktopSettings) styleHeader() {
 	bg := d.color("Header", "BackgroundNormal", s.Color{})
 	fg := d.color("Header", "ForegroundNormal", s.Color{})
 	if bg.IsSet() && fg.IsSet() {
-		mygo.Theme.SetGTKCSS(fmt.Sprintf(`window > headerbar { background: rgb(%d,%d,%d); color: rgb(%d,%d,%d); }
-			window > headerbar label.title { color: inherit; }`, bg.R, bg.G, bg.B, fg.R, fg.G, fg.B))
+		util.LogError("style header", mygo.Theme.SetGTKCSS(fmt.Sprintf(`window > headerbar { background: rgb(%d,%d,%d); color: rgb(%d,%d,%d); }
+			window > headerbar label.title { color: inherit; }`, bg.R, bg.G, bg.B, fg.R, fg.G, fg.B)))
 	}
 }
 

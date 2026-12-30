@@ -15,7 +15,7 @@ func GetDrivePath(name string) string {
 }
 
 func Eject(drivePath string) error {
-	err := exec.Command("eject", drivePath).Run()
+	err := run(exec.Command("eject", drivePath))
 	if err != nil {
 		return err
 	}
@@ -26,16 +26,16 @@ func Eject(drivePath string) error {
 func OpenDriveForFlash(drivePath string) (*os.File, error) {
 	matches, err := filepath.Glob(drivePath + "*")
 	if err != nil {
-		return nil, err
+		return nil, LogError("find partitions", err)
 	}
 
 	for _, match := range matches {
-		_ = exec.Command("umount", match).Run()
+		_ = run(exec.Command("umount", match))
 	}
 
 	drive, err := directio.OpenFile(drivePath, os.O_WRONLY|os.O_EXCL, 0666)
 	if err != nil {
-		return nil, err
+		return nil, LogError("open drive", err)
 	}
 
 	return drive, nil

@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"structs"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/ncw/directio"
@@ -26,6 +28,8 @@ const (
 	FSCTL_ALLOW_EXTENDED_DASD_IO         = uint32(0x90083)
 )
 
+const lockTimeout = 15 * time.Second
+
 func GetDrivePath(name string) string {
 	return name
 }
@@ -33,7 +37,7 @@ func GetDrivePath(name string) string {
 func Eject(drivePath string) error {
 	driveFile, err := os.Open(drivePath)
 	if err != nil {
-		return err
+		return LogError("open drive to eject", err)
 	}
 	defer driveFile.Close()
 
@@ -58,7 +62,7 @@ func Eject(drivePath string) error {
 func OpenDriveForFlash(drivePath string) (*os.File, error) {
 	driveNumber, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(drivePath), "\\\\.\\PHYSICALDRIVE"))
 	if err != nil {
-		return nil, err
+		return nil, LogError("parse drive number", err, "drive", drivePath)
 	}
 
 	cmd := exec.Command("diskpart")
@@ -69,26 +73,28 @@ func OpenDriveForFlash(drivePath string) (*os.File, error) {
 
 	cmd.Stdin = bytes.NewBufferString(fmt.Sprintf("select disk %d\nclean\nrescan", driveNumber))
 
-	if err := cmd.Run(); err != nil {
+	if err := run(cmd); err != nil {
 		return nil, err
 	}
 
 	drive, err := directio.OpenFile(drivePath, os.O_RDWR, 0666)
 	if err != nil {
-		return nil, err
+		return nil, LogError("open drive", err, "drive", drivePath)
 	}
 	handle := windows.Handle(drive.Fd())
 
 	volumePaths, err := listVolumes()
 	if err != nil {
-		return nil, err
+		return nil, LogError("list volumes", err)
 	}
 
 	for _, volumePath := range volumePaths {
 		diskNumbers, err := findDisksForVolume(volumePath)
 		if err != nil {
-			return nil, err
+			slog.Warn("skipping volume with no known disk", "volume", volumePath, "err", err)
+			continue
 		}
+		slog.Debug("found volume", "volume", volumePath, "disks", diskNumbers)
 
 		if len(diskNumbers) == 0 || int(diskNumbers[0]) != driveNumber {
 			continue
@@ -98,29 +104,25 @@ func OpenDriveForFlash(drivePath string) (*os.File, error) {
 
 		handle, err := windows.Open(volumePath, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
 		if err != nil {
-			return nil, err
+			return nil, LogError("open volume", err, "volume", volumePath)
 		}
 
 		// May or may not work depending on the underlying filesystem, I think...
-		_ = windows.DeviceIoControl(handle,
+		err = windows.DeviceIoControl(handle,
 			FSCTL_ALLOW_EXTENDED_DASD_IO,
 			nil, 0,
 			nil, 0,
 			nil,
 			nil,
 		)
+		if err != nil {
+			slog.Warn("allow extended volume access", "volume", volumePath, "err", err)
+		}
 
-		err = windows.DeviceIoControl(
-			handle,
-			FSCTL_LOCK_VOLUME,
-			nil, 0,
-			nil, 0,
-			nil,
-			nil,
-		)
+		err = lockVolume(handle, volumePath)
 		if err != nil {
 			windows.Close(handle)
-			return nil, err
+			return nil, LogError("lock volume", err, "volume", volumePath)
 		}
 
 		err = windows.DeviceIoControl(
@@ -133,21 +135,14 @@ func OpenDriveForFlash(drivePath string) (*os.File, error) {
 		)
 		if err != nil {
 			windows.Close(handle)
-			return nil, err
+			return nil, LogError("dismount volume", err, "volume", volumePath)
 		}
 	}
 
-	err = windows.DeviceIoControl(
-		handle,
-		FSCTL_LOCK_VOLUME,
-		nil, 0,
-		nil, 0,
-		nil,
-		nil,
-	)
+	err = lockVolume(handle, drivePath)
 	if err != nil {
 		drive.Close()
-		return nil, err
+		return nil, LogError("lock drive", err, "drive", drivePath)
 	}
 
 	err = windows.DeviceIoControl(
@@ -160,10 +155,28 @@ func OpenDriveForFlash(drivePath string) (*os.File, error) {
 	)
 	if err != nil {
 		drive.Close()
-		return nil, err
+		return nil, LogError("dismount drive", err, "drive", drivePath)
 	}
 
 	return drive, nil
+}
+
+func lockVolume(handle windows.Handle, path string) error {
+	start := time.Now()
+	for attempt := 1; ; attempt++ {
+		err := windows.DeviceIoControl(handle, FSCTL_LOCK_VOLUME, nil, 0, nil, 0, nil, nil)
+		if err == nil {
+			slog.Debug("locked", "path", path, "attempts", attempt, "took", time.Since(start))
+			return nil
+		}
+		if err != windows.ERROR_ACCESS_DENIED || time.Since(start) >= lockTimeout {
+			return err
+		}
+		if attempt == 1 {
+			slog.Warn("in use by another program, retrying lock", "path", path, "err", err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func listVolumes() ([]string, error) {

@@ -4,8 +4,8 @@ package main
 
 import (
 	_ "embed"
-	"log"
 	"moonshot/pkg/theme"
+	"moonshot/util"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,8 +20,6 @@ var (
 )
 
 func applyAppearance() {
-	if err := ui.RegisterFont(interfaceFont, "Instrument Sans"); err != nil {
-		log.Print(err)
-	}
+	util.LogError("load font", ui.RegisterFont(interfaceFont, "Instrument Sans"))
 	theme.Apply()
 }

@@ -15,7 +15,7 @@ func RunAsRoot(command []string) (*exec.Cmd, func() error, error) {
 	cleanup := func() error { return nil }
 	scriptFile, err := os.CreateTemp("", "askpass")
 	if err != nil {
-		return nil, cleanup, err
+		return nil, cleanup, LogError("create askpass script", err)
 	}
 	cleanup = func() error {
 		return os.Remove(scriptFile.Name())
@@ -23,11 +23,11 @@ func RunAsRoot(command []string) (*exec.Cmd, func() error, error) {
 
 	_, err = scriptFile.Write(askpassScript)
 	if err != nil {
-		return nil, cleanup, err
+		return nil, cleanup, LogError("write askpass script", err)
 	}
 
 	if err := scriptFile.Chmod(0700); err != nil {
-		return nil, cleanup, err
+		return nil, cleanup, LogError("make askpass script executable", err)
 	}
 
 	cmd := exec.Command("sudo", "-A")

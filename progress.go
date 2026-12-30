@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -12,6 +12,7 @@ import (
 	"moonshot/pkg/components/button"
 	"moonshot/pkg/components/progress"
 	"moonshot/pkg/theme"
+	"moonshot/util"
 )
 
 type flashResult struct {
@@ -28,11 +29,13 @@ func (w *wizard) startFlash() {
 	w.status = ui.NewSignal(transfer{Stage: "Preparing"})
 	w.result = ui.NewSignal(flashResult{})
 	w.page.Set(progressPage)
+	slog.Info("flashing", "image", file.path, "size", file.info.Size(), "drive", target.name, "model", target.model, "capacity", target.capacity, "removable", target.removable)
 	go func() {
 		err := flashDrive(file, target, func(t transfer) {
 			c.Post(func() { w.status.Set(t) })
 		})
 		title, body := "Flash complete", "The image was written and verified."
+		util.LogError("flash", err, "image", file.path, "drive", target.name)
 		if err != nil {
 			title, body = "Flash failed", err.Error()
 		}
@@ -41,9 +44,7 @@ func (w *wizard) startFlash() {
 			w.result.Set(flashResult{title, body, err != nil})
 		})
 		if mygo.NotificationsSupported() {
-			if err := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show(); err != nil {
-				log.Print(err)
-			}
+			util.LogError("show notification", mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show())
 		}
 	}()
 }
@@ -137,7 +138,6 @@ func (w *wizard) transferFooter(result flashResult) {
 }
 
 func supportMenu() {
-	c := ui.Current()
 	button.Button("Support Fyra Labs", button.ButtonProps{Variant: button.Ghost, Size: button.SizeLG}).Style(s.NoShrink(true), s.TextColor(theme.TokensOf().MutedForeground), s.PaddingEnd(0)).Menu(func(m *ui.Menu) {
 		for _, link := range []struct{ label, url string }{
 			{"About Fyra Labs", "https://fyralabs.com"},
@@ -147,7 +147,9 @@ func supportMenu() {
 			{"Ko-fi", "https://ko-fi.com/fyralabs"},
 			{"Liberapay", "https://liberapay.com/fyra"},
 		} {
-			m.Item(link.label).OnClick(func() { c.OpenURL(link.url) })
+			m.Item(link.label).OnClick(func() {
+				go func() { util.LogError("open link", mygo.Shell.OpenExternal(link.url), "url", link.url) }()
+			})
 		}
 	})
 }

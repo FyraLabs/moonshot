@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"log/slog"
 	"moonshot/util"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/diskfs/go-diskfs/partition/gpt"
 	"github.com/jaypipes/ghw"
@@ -42,6 +46,7 @@ func inspectImage(path string) (*sourceFile, error) {
 		return nil, errors.New("Choose a non-empty disk image.")
 	}
 	table, err := gpt.Read(file, 512, 512)
+	slog.Info("read image", "path", path, "size", info.Size(), "gpt", err == nil && table != nil, "gptErr", err)
 	return &sourceFile{path, info, err == nil && table != nil}, nil
 }
 
@@ -56,12 +61,14 @@ func (d drive) fits(size int64) bool {
 }
 
 func listDrives() ([]drive, error) {
-	block, err := ghw.Block(ghw.WithDisablePartitions())
+	block, err := ghw.Block(ghw.WithDisablePartitions(), ghw.WithAlerter(log.Default()))
 	if err != nil {
-		return nil, err
+		return nil, util.LogError("list drives", err)
 	}
 	var drives []drive
+	slog.Info("listed drives", "count", len(block.Disks))
 	for _, disk := range block.Disks {
+		slog.Debug("found drive", "name", disk.Name, "model", disk.Model, "size", disk.SizeBytes, "bus", disk.BusPath, "removable", disk.IsRemovable)
 		drives = append(drives, drive{
 			name: disk.Name, model: disk.Model, capacity: disk.SizeBytes,
 			busPath: disk.BusPath, serial: disk.SerialNumber, removable: disk.IsRemovable,
@@ -90,12 +97,15 @@ func flashDrive(file *sourceFile, target drive, report func(transfer)) error {
 		return err
 	}
 	command := []string{exe, "flash"}
+	if debugging {
+		command = append(command, "--debug")
+	}
 	if target.removable {
 		command = append(command, "--eject")
 	}
 	command = append(command, "--", file.path, util.GetDrivePath(target.name))
 	cmd, cleanup, err := util.RunAsRoot(command)
-	defer cleanup()
+	defer func() { util.LogError("clean up after flash helper", cleanup()) }()
 	if err != nil {
 		return err
 	}
@@ -105,20 +115,32 @@ func flashDrive(file *sourceFile, target drive, report func(transfer)) error {
 	if err != nil {
 		return err
 	}
+	slog.Info("starting flash helper", "command", cmd.Args)
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
-		var update transfer
-		if json.Unmarshal(scanner.Bytes(), &update) == nil {
-			report(update)
+		var update struct {
+			transfer
+			Log string
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &update); err != nil {
+			slog.Warn("unexpected output from flash helper", "output", scanner.Text(), "err", err)
+		} else if update.Log != "" {
+			io.WriteString(logOutput, update.Log)
+		} else {
+			report(update.transfer)
 		}
 	}
-	if scanner.Err() != nil {
+	if err := scanner.Err(); err != nil {
+		util.LogError("read flash helper output", err)
 		stdout.Close()
 	}
-	if err := cmd.Wait(); err != nil {
+	err = cmd.Wait()
+	slog.Info("flash helper exited", "took", time.Since(start), "state", cmd.ProcessState, "stderr", stderr.String(), "err", err)
+	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return errors.New(msg)
 		}

@@ -2,8 +2,10 @@ package main
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
-	"log"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +18,7 @@ import (
 	"moonshot/pkg/components/button"
 	"moonshot/pkg/components/checkbox"
 	"moonshot/pkg/theme"
+	"moonshot/util"
 )
 
 //go:embed build/appicon.png
@@ -46,19 +49,26 @@ type wizard struct {
 func (w *wizard) view() {
 	applyAppearance()
 	w.image = ui.NewSignal[*sourceFile](nil)
-	w.icon, _ = ui.DecodeBitmap(iconPNG)
+	var err error
+	w.icon, err = ui.DecodeBitmap(iconPNG)
+	util.LogError("decode icon", err)
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		w.settingsPath = filepath.Join(dir, "show-all-drives")
-		data, _ := os.ReadFile(w.settingsPath)
+		data, err := os.ReadFile(w.settingsPath)
+		if !errors.Is(err, fs.ErrNotExist) {
+			util.LogError("read settings", err)
+		}
 		w.showAll = string(data) == "true"
+		slog.Info("loaded settings", "path", w.settingsPath, "showAllDrives", w.showAll)
 	} else {
-		log.Print(err)
+		util.LogError("find settings directory", err)
 	}
 
 	tk := theme.TokensOf()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Background(tk.Background), s.TextColor(tk.Foreground)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(800), s.Grow(1), s.Padding(20, 26, 22, 26), s.Gap(20)).Children(func() {
 			ui.DynamicOn(w.page.Get, func(p page) {
+				slog.Debug("showing page", "page", p)
 				switch p {
 				case imagePage:
 					w.selectImage()
@@ -158,7 +168,7 @@ func (w *wizard) settings() {
 		action("Cancel", button.Outline, func() { w.page.Set(imagePage) })
 		ui.Spacer()
 		action("Save settings", button.Default, func() {
-			if err := os.WriteFile(w.settingsPath, []byte(strconv.FormatBool(all.Peek())), 0600); err != nil {
+			if err := util.LogError("save settings", os.WriteFile(w.settingsPath, []byte(strconv.FormatBool(all.Peek())), 0600)); err != nil {
 				failure.Set(err.Error())
 				return
 			}
@@ -186,10 +196,12 @@ func (w *wizard) selectImage() {
 				paths, err = mygo.Dialog.Open(mygo.OpenDialogOptions{
 					Parent: win, Title: "Select disk image", Filters: []mygo.FileFilter{{Name: "Disk images", Extensions: extensions}},
 				})
+				util.LogError("show file dialog", err)
 			}
 			var file *sourceFile
 			if err == nil && len(paths) > 0 {
 				file, err = inspectImage(paths[0])
+				util.LogError("open image", err, "path", paths[0])
 			}
 			c.Post(func() {
 				busy.Set(false)
