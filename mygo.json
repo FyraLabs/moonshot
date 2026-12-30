@@ -1,0 +1,20 @@
+{
+  "name": "Moonshot",
+  "slug": "moonshot",
+  "identifier": "com.fyralabs.Moonshot",
+  "version": "1.0.0",
+  "publisher": "Fyra Labs",
+  "copyright": "© 2026 Fyra Labs",
+  "license": "GPL-3.0-or-later",
+  "icon": "build/appicon.png",
+  "linux": {
+    "webview": false,
+    "command": "moonshot",
+    "comment": "Flash operating system images to drives",
+    "depends": {
+      "deb": ["pkexec", "eject"],
+      "rpm": ["polkit", "util-linux"],
+      "arch": ["polkit", "util-linux"]
+    }
+  }
+}

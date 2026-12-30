@@ -10,14 +10,23 @@ A beautiful cross-platform flashing tool.
 
 ## Development
 
-You'll first need to install the following dependencies: `go`, `pkg-config`, and `webkit2gtk`. Install [Wails v3 Alpha](https://v3alpha.wails.io/) and [Bun](https://bun.sh), then run `wails dev` to start a development server with hot-reloading.
+Moonshot uses [MyGo Native UI](https://mygo.egoist.dev/) and [shadcn-mygo](https://shadcn-mygo.com/). The UI is written in Go. There is no webview or JavaScript build.
+
+Install Go 1.27.3 or newer and run the project's pinned MyGo CLI:
+
+```sh
+go tool mygo doctor
+go tool mygo dev
+```
+
+On Linux, install GTK 4, a Vulkan driver, `pkexec`, `umount` and `eject`. Windows requests administrator access at startup. On Linux and macOS, only the flash helper runs elevated.
+
+The components under `pkg/` are checked in. To add one, run `shadcn-mygo add <component>`. Keep the local theme changes when prompted about overwriting files.
 
 ## Building
 
-To build a redistributable, production mode package, use `wails build`.
+Run `go tool mygo build` to produce packages for your platform in `dist/`. On a Mac, `go tool mygo build -platform darwin/universal` creates a universal app and a DMG for Intel and Apple silicon.
 
 ## "Moonshot"?
 
 See the Suisei song with the same title.
-
-<img style="vertical-align: middle" height="1000" src="build/screenshot.png" alt="Moonshot">

@@ -3,161 +3,126 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log"
 	"moonshot/util"
 	"os"
-	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/diskfs/go-diskfs/partition/gpt"
 	"github.com/jaypipes/ghw"
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/ncw/directio"
 )
 
-type AppService struct {
-	app *application.App
+type sourceFile struct {
+	path     string
+	info     os.FileInfo
+	validGPT bool
 }
 
-func NewAppService(app *application.App) *AppService {
-	return &AppService{
-		app: app,
+var extensions = []string{"iso", "img", "raw"}
+
+func inspectImage(path string) (*sourceFile, error) {
+	if !slices.Contains(extensions, strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))) {
+		return nil, errors.New("Choose an ISO, IMG or RAW file.")
 	}
-}
-
-type SourceFile struct {
-	Path     string `json:"path"`
-	Basename string `json:"basename"`
-	Size     int64  `json:"size"`
-	ValidGPT bool   `json:"validGPT"`
-}
-
-func (s *AppService) SelectFile(filepath *string) (*SourceFile, error) {
-	if filepath == nil {
-		fp, err := s.app.Dialog.OpenFile().
-			SetTitle("Select Disk Image").
-			AddFilter("Disk Images", "*.img;*.iso;*.raw").
-			PromptForSingleSelection()
-		if err != nil {
-			return nil, err
-		}
-		filepath = &fp
-	}
-
-	file, err := os.Open(*filepath)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-
-	stat, err := file.Stat()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
-
-	validGpt := false
-
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, errors.New("Choose a non-empty disk image.")
+	}
 	table, err := gpt.Read(file, 512, 512)
-	if err != nil {
-		log.Println(err)
-	}
-
-	if table != nil {
-		table, err := gpt.Read(file, 512, 512)
-		if err != nil {
-			log.Println(err)
-		} else if table != nil {
-			validGpt = true
-		}
-	}
-
-	return &SourceFile{
-		Path:     *filepath,
-		Basename: stat.Name(),
-		Size:     stat.Size(),
-		ValidGPT: validGpt,
-	}, nil
+	return &sourceFile{path, info, err == nil && table != nil}, nil
 }
 
-type Drive struct {
-	Name      string `json:"name"`
-	Model     string `json:"model"`
-	Capacity  uint64 `json:"capacity"`
-	Path      string `json:"path"`
-	Removable bool   `json:"removable"`
+type drive struct {
+	name, model, busPath, serial string
+	capacity                     uint64
+	removable                    bool
 }
 
-func (s *AppService) ListDrives() ([]Drive, error) {
+func (d drive) fits(size int64) bool {
+	return (uint64(size)+directio.BlockSize-1)/directio.BlockSize <= d.capacity/directio.BlockSize
+}
+
+func listDrives() ([]drive, error) {
 	block, err := ghw.Block(ghw.WithDisablePartitions())
 	if err != nil {
-		fmt.Printf("Error getting block storage info: %v", err)
+		return nil, err
 	}
-
-	drives := []Drive{}
-
+	var drives []drive
 	for _, disk := range block.Disks {
-		drives = append(drives, Drive{
-			Name:      disk.Name,
-			Model:     disk.Model,
-			Capacity:  disk.SizeBytes,
-			Path:      disk.BusPath,
-			Removable: disk.IsRemovable,
+		drives = append(drives, drive{
+			name: disk.Name, model: disk.Model, capacity: disk.SizeBytes,
+			busPath: disk.BusPath, serial: disk.SerialNumber, removable: disk.IsRemovable,
 		})
 	}
-
 	return drives, nil
 }
 
-func (s *AppService) FlashDrive(filePath string, driveName string, eject bool) error {
+func flashDrive(file *sourceFile, target drive, report func(transfer)) error {
+	info, err := os.Stat(file.path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, file.info) || info.Size() != file.info.Size() || !info.ModTime().Equal(file.info.ModTime()) {
+		return errors.New("The disk image changed. Select it again.")
+	}
+	drives, err := listDrives()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(drives, target) || !target.fits(info.Size()) {
+		return errors.New("The selected drive changed or is no longer available. Select it again.")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-
 	command := []string{exe, "flash"}
-	if eject {
+	if target.removable {
 		command = append(command, "--eject")
 	}
-
-	command = append(command, filePath, util.GetDrivePath(driveName))
-
+	command = append(command, "--", file.path, util.GetDrivePath(target.name))
 	cmd, cleanup, err := util.RunAsRoot(command)
 	defer cleanup()
 	if err != nil {
 		return err
 	}
-
-	var stderrBuf bytes.Buffer
-
-	cmd.Stderr = io.MultiWriter(&stderrBuf, os.Stderr)
-
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
-
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-
 	scanner := bufio.NewScanner(stdout)
-
 	for scanner.Scan() {
-		s.app.Event.Emit("progress", scanner.Text())
-	}
-
-	if err := scanner.Err(); err != nil {
-		panic(err)
-	}
-
-	if err := cmd.Wait(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return errors.New(stderrBuf.String())
+		var update transfer
+		if json.Unmarshal(scanner.Bytes(), &update) == nil {
+			report(update)
 		}
-		return err
 	}
-
-	return nil
+	if scanner.Err() != nil {
+		stdout.Close()
+	}
+	if err := cmd.Wait(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return errors.New(msg)
+		}
+		return fmt.Errorf("flash helper: %w", err)
+	}
+	return scanner.Err()
 }

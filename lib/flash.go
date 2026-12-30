@@ -12,16 +12,7 @@ import (
 	"github.com/ncw/directio"
 )
 
-type ProgressWriter struct {
-	Channel chan int
-}
-
-func (p *ProgressWriter) Write(b []byte) (int, error) {
-	p.Channel <- len(b)
-	return len(b), nil
-}
-
-func Flash(filePath string, drivePath string, progressCh chan int) (hash.Hash64, error) {
+func Flash(filePath string, drivePath string, progress io.Writer) (hash.Hash64, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, err
@@ -37,7 +28,6 @@ func Flash(filePath string, drivePath string, progressCh chan int) (hash.Hash64,
 	block := directio.AlignedBlock(directio.BlockSize * 256)
 
 	hash := crc64.New(crc64.MakeTable(crc64.ISO))
-	progress := &ProgressWriter{Channel: progressCh}
 	auxWriter := io.MultiWriter(hash, progress)
 
 	for {
@@ -79,7 +69,7 @@ func Flash(filePath string, drivePath string, progressCh chan int) (hash.Hash64,
 	return hash, nil
 }
 
-func Verify(hash hash.Hash64, size uint64, drivePath string, progressCh chan int) (bool, error) {
+func Verify(hash hash.Hash64, size uint64, drivePath string, progress io.Writer) (bool, error) {
 	drive, err := directio.OpenFile(drivePath, os.O_RDONLY, 0666)
 	if err != nil {
 		return false, err
@@ -89,7 +79,6 @@ func Verify(hash hash.Hash64, size uint64, drivePath string, progressCh chan int
 	block := directio.AlignedBlock(directio.BlockSize * 256)
 
 	diskHash := crc64.New(crc64.MakeTable(crc64.ISO))
-	progress := &ProgressWriter{Channel: progressCh}
 	writer := io.MultiWriter(diskHash, progress)
 
 	readCount := uint64(0)
@@ -117,7 +106,7 @@ func Verify(hash hash.Hash64, size uint64, drivePath string, progressCh chan int
 		}
 	}
 
-	if diskHash.Sum64() != hash.Sum64() {
+	if readCount < size || diskHash.Sum64() != hash.Sum64() {
 		return false, nil
 	}
 

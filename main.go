@@ -1,75 +1,35 @@
 package main
 
 import (
-	"embed"
 	"log"
 	"os"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
-//go:embed all:frontend/build
-var assets embed.FS
-
 func main() {
-	if len(os.Args) > 2 && os.Args[1] == "flash" {
+	if len(os.Args) > 1 && os.Args[1] == "flash" {
 		if err := flash(); err != nil {
-			println(err.Error())
-			os.Exit(1)
+			log.Fatal(err)
 		}
-		os.Exit(0)
+		return
 	}
 
-	ns := notifications.New()
-	authorized, err := ns.CheckNotificationAuthorization()
-	if err != nil {
-		println("Error checking notification authorization:", err.Error())
-	}
-	if !authorized {
-		_, err := ns.RequestNotificationAuthorization()
-		if err != nil {
-			println("Error requesting notification authorization:", err.Error())
-		}
-	}
-
-	app := application.New(application.Options{
-		Name:        "moonshot",
-		Description: "A simple and intuitive tool for flashing OS images to drives",
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-		},
-		Services: []application.Service{
-			application.NewService(ns),
-		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
-	})
-
-	app.RegisterService(application.NewService(NewAppService(app)))
-
-	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:          "Moonshot",
-		Width:          712,
-		MinWidth:       712,
-		Height:         500,
-		MinHeight:      500,
-		EnableFileDrop: true,
-	})
-
-	win.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
-		files := event.Context().DroppedFiles()
-		details := event.Context().DropTargetDetails()
-
-		application.Get().Event.Emit("files-dropped", map[string]any{
-			"files":   files,
-			"details": details,
+	mygo.App.SetName("Moonshot")
+	mygo.App.WhenReady(func() {
+		app := &wizard{page: ui.NewSignal(imagePage)}
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title: "Moonshot", Width: 680, Height: 440, MinWidth: 540, MinHeight: 430,
+			Content: ui.View(app.view),
+		})
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if app.running {
+				e.PreventDefault()
+			}
 		})
 	})
-
-	if err := app.Run(); err != nil {
+	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
 }
