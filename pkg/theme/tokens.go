@@ -5,6 +5,8 @@
 package theme
 
 import (
+	"runtime"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -120,6 +122,24 @@ var adaptiveTokens = Tokens{
 	Radius: lightTokens.Radius,
 }
 
+var desktopTokens = Tokens{
+	Background: s.Palette.Background, Foreground: s.Palette.Text,
+	Card: s.Palette.Surface, Popover: s.Palette.Surface,
+	Primary: s.Palette.Accent, PrimaryForeground: s.Palette.AccentText,
+	Secondary: s.Palette.Surface, SecondaryForeground: s.Palette.Text,
+	Muted: s.Palette.Surface, MutedForeground: s.Palette.TextMuted,
+	Accent: s.Palette.SurfaceHover, AccentForeground: s.Palette.Text,
+	Destructive: s.Palette.Danger, Border: s.Palette.Border,
+	Input: s.Palette.BorderStrong, Ring: s.Palette.Focus, Radius: 10,
+}
+
+func (t *Tokens) Indicator() s.Color {
+	if t.Primary == s.Palette.Accent {
+		return s.Palette.Focus
+	}
+	return t.Primary
+}
+
 // Light returns a copy of the light tokens.
 func Light() Tokens { return lightTokens }
 
@@ -192,6 +212,11 @@ func Adaptive(pick func(*Tokens) s.Color) s.Color {
 	if t, ok := override(); ok {
 		return pick(t)
 	}
+	if runtime.GOOS == "linux" {
+		dark := desktopTokens
+		dark.Dark = true
+		return s.LightDark(pick(&desktopTokens), pick(&dark))
+	}
 	return s.LightDark(pick(&lightTokens), pick(&darkTokens))
 }
 
@@ -202,10 +227,16 @@ func TokensOf() *Tokens {
 	if t, ok := override(); ok {
 		return t
 	}
+	if runtime.GOOS == "linux" {
+		return &desktopTokens
+	}
 	return &adaptiveTokens
 }
 
 // Over composites top onto opaque base, as CSS bg-color/alpha over the page.
 func Over(base, top s.Color) s.Color {
+	if base.Token() != 0 {
+		return top
+	}
 	return top.Over(base)
 }

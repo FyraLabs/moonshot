@@ -55,7 +55,7 @@ func (r flashResult) color() s.Color {
 	case r.title != "":
 		return successColor
 	default:
-		return theme.TokensOf().Primary
+		return theme.TokensOf().Indicator()
 	}
 }
 

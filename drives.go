@@ -91,7 +91,7 @@ func driveOption(d drive, fits bool, selected *ui.Signal[drive]) {
 		s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(tk.Radius),
 		s.BorderWidth(1), s.BorderColor(func() s.Color {
 			if selected.Get() == d {
-				return tk.Primary
+				return tk.Indicator()
 			}
 			return tk.Border
 		}),
@@ -133,7 +133,7 @@ func transferItem(glyph *ui.SVG, title, detail string, bg, border s.Color) {
 	tk := theme.TokensOf()
 	ui.Column().Style(s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(5), s.Padding(12, 14),
 		s.Background(bg), s.Radius(14), s.BorderColor(border), s.BorderWidth(1)).Children(func() {
-		ui.Icon(glyph).Style(s.FontSize(40), s.TextColor(tk.Primary), s.MarginBottom(6))
+		ui.Icon(glyph).Style(s.FontSize(40), s.TextColor(tk.Indicator()), s.MarginBottom(6))
 		ui.Text(title).Style(s.MaxWidth(s.Fill), s.SingleLine(true), s.FontSize(16), s.FontWeight(600)).Tooltip(title)
 		subtitle(detail).Style(s.MaxWidth(s.Fill), s.SingleLine(true), s.FontFeatures("tnum")).Tooltip(detail)
 	})
@@ -149,7 +149,7 @@ func (w *wizard) transferCards() {
 		ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.Top(s.Percent(50)),
 			s.MarginStart(-18), s.MarginTop(-18), s.Width(36), s.Height(36), s.Radius(18),
 			s.BorderColor(tk.Border), s.BorderWidth(1), s.Background(tk.Background), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Icon(icons.Transfer).Style(s.FontSize(20), s.TextColor(tk.Primary))
+			ui.Icon(icons.Transfer).Style(s.FontSize(20), s.TextColor(tk.Indicator()))
 		})
 	})
 }

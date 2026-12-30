@@ -1,21 +1,12 @@
 package main
 
 import (
-	_ "embed"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"moonshot/pkg/components/button"
 	"moonshot/pkg/theme"
-)
-
-//go:embed assets/InstrumentSans.ttf
-var interfaceFont []byte
-
-var (
-	successColor = s.LightDark(s.Hex("#137150"), s.Hex("#77dfb3"))
-	warningColor = s.LightDark(s.Hex("#905300"), s.Hex("#f3be6a"))
 )
 
 func stepSegment(active, working bool, color s.Color) {
@@ -32,7 +23,7 @@ func stepSegment(active, working bool, color s.Color) {
 	case active:
 		segment.Style(s.Background(color))
 	default:
-		segment.Style(s.Background(tk.Primary.Alpha(0.055)), s.BorderColor(tk.Primary.Alpha(0.45)), s.BorderWidth(1))
+		segment.Style(s.Background(tk.Primary.Alpha(0.055)), s.BorderColor(tk.Indicator().Alpha(0.45)), s.BorderWidth(1))
 	}
 }
 

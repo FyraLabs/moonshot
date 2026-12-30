@@ -44,10 +44,7 @@ type wizard struct {
 }
 
 func (w *wizard) view() {
-	if err := ui.RegisterFont(interfaceFont, "Instrument Sans"); err != nil {
-		log.Print(err)
-	}
-	theme.Apply()
+	applyAppearance()
 	w.image = ui.NewSignal[*sourceFile](nil)
 	w.icon, _ = ui.DecodeBitmap(iconPNG)
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
@@ -109,7 +106,7 @@ func (w *wizard) stepHeader(title string) {
 				Range(0, float64(steps), float64(current+1)).Children(func() {
 				for i := range steps {
 					last := current == int(progressPage) && i == current
-					color := tk.Primary
+					color := tk.Indicator()
 					if last {
 						color = w.result.Peek().color()
 					}
@@ -219,18 +216,18 @@ func (w *wizard) selectImage() {
 			s.BorderWidth(1), s.Radius(16),
 			s.Dynamic(func() s.Attr {
 				if w.image.Get() == nil {
-					return s.Of(s.BorderStyle(s.Dashed), s.Cursor(s.CursorPointer), s.Hover(s.BorderColor(tk.Primary)))
+					return s.Of(s.BorderStyle(s.Dashed), s.Cursor(s.CursorPointer), s.Hover(s.BorderColor(tk.Indicator())))
 				}
 				return s.Attr{}
 			}),
 			s.BorderColor(func() s.Color {
 				if over.Get() {
-					return tk.Primary
+					return tk.Indicator()
 				}
 				if w.image.Get() != nil {
 					return tk.Border
 				}
-				return tk.Primary.Alpha(0.40)
+				return tk.Indicator().Alpha(0.40)
 			}),
 			s.Background(func() s.Color {
 				if over.Get() {
